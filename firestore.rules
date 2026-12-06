@@ -1,0 +1,324 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'khasifkahn23@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+             (!('profileImage' in data) || (data.profileImage is string && data.profileImage.size() <= 150000)) &&
+             data.role in ['user', 'admin'] &&
+             data.accountStatus in ['active', 'suspended'];
+    }
+
+    function isValidEventCategory(category) {
+      return category in [
+        'Conferences', 'Workshops', 'Seminars', 'Concerts',
+        'Sports', 'Educational', 'Business', 'Cultural', 'Other'
+      ];
+    }
+
+    function isValidEvent(data) {
+      return data.eventName is string && data.eventName.size() >= 3 && data.eventName.size() <= 120 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 4000 &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 150000)) &&
+             isValidEventCategory(data.category) &&
+             data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 30 &&
+             data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 30 &&
+             data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 30 &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+             data.organizerName is string && data.organizerName.size() >= 2 && data.organizerName.size() <= 120 &&
+             data.organizerContact is string && data.organizerContact.size() >= 2 && data.organizerContact.size() <= 120 &&
+             data.totalSeats is int && data.totalSeats >= 1 && data.totalSeats <= 100000 &&
+             data.availableSeats is int && data.availableSeats >= 0 && data.availableSeats <= data.totalSeats &&
+             (data.price is int || data.price is float) && data.price >= 0 && data.price <= 1000000 &&
+             data.registrationDeadline is string && data.registrationDeadline.size() >= 4 && data.registrationDeadline.size() <= 30 &&
+             data.status in ['Published', 'Draft', 'Cancelled', 'Completed'] &&
+             data.featured is bool &&
+             data.registrationCount is int && data.registrationCount >= 0 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
+    function isValidBooking(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 150 &&
+             (!('attendeePhone' in data) || (data.attendeePhone is string && data.attendeePhone.size() <= 30)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.eventId is string && isValidId(data.eventId) &&
+             data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 120 &&
+             data.eventDate is string && data.eventDate.size() >= 1 && data.eventDate.size() <= 30 &&
+             data.eventLocation is string && data.eventLocation.size() >= 1 && data.eventLocation.size() <= 200 &&
+             data.attendeeCount is int && data.attendeeCount >= 1 && data.attendeeCount <= 20 &&
+             data.bookingStatus in ['Pending', 'Confirmed', 'Cancelled'];
+    }
+
+    function isValidFavorite(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.eventId is string && isValidId(data.eventId);
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128)) &&
+             data.type in ['NewEvent', 'Registration', 'Reminder', 'Cancellation', 'Update', 'Announcement'] &&
+             data.read is bool;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(adminId) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['email', 'grantedBy', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       isValidUser(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phoneNumber', 'profileImage', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       (incoming().role == 'user' || (incoming().role == 'admin' && isBootstrappedAdmin())) &&
+                       incoming().accountStatus == 'active' &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'profileImage', 'email', 'updatedAt'])
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'profileImage', 'role', 'accountStatus', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (existing().status in ['Published', 'Completed', 'Cancelled'] || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'Published' || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(eventId) &&
+                       isValidEvent(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'eventName', 'description', 'category', 'eventDate', 'startTime', 'endTime',
+                         'location', 'organizerName', 'organizerContact', 'totalSeats', 'availableSeats',
+                         'price', 'registrationDeadline', 'status', 'featured', 'registrationCount',
+                         'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'eventName', 'description', 'imageUrl', 'category', 'eventDate', 'startTime', 'endTime',
+                         'location', 'organizerName', 'organizerContact', 'totalSeats', 'availableSeats',
+                         'price', 'registrationDeadline', 'status', 'featured', 'registrationCount',
+                         'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isValidEvent(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'eventName', 'description', 'imageUrl', 'category', 'eventDate', 'startTime', 'endTime',
+                             'location', 'organizerName', 'organizerContact', 'totalSeats', 'availableSeats',
+                             'price', 'registrationDeadline', 'status', 'featured', 'registrationCount', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().status == 'Published' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['availableSeats', 'registrationCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().bookingStatus in ['Pending', 'Confirmed'] &&
+                       incoming().keys().hasAll([
+                         'userId', 'userName', 'userEmail', 'eventId', 'eventName',
+                         'eventDate', 'eventLocation', 'attendeeCount', 'bookingDate',
+                         'updatedAt', 'bookingStatus'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userName', 'userEmail', 'attendeePhone', 'notes',
+                         'eventId', 'eventName', 'eventDate', 'eventLocation',
+                         'attendeeCount', 'bookingDate', 'updatedAt', 'bookingStatus'
+                       ]) &&
+                       incoming().bookingDate is timestamp &&
+                       incoming().bookingDate <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       exists(/databases/$(database)/documents/events/$(incoming().eventId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().eventId == existing().eventId &&
+                       incoming().bookingDate == existing().bookingDate &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().bookingStatus != 'Cancelled' &&
+                           incoming().bookingStatus == 'Cancelled' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    match /favorites/{favoriteId} {
+      allow get: if isSignedIn() && isValidId(favoriteId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(favoriteId) &&
+                       isValidFavorite(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'eventId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'eventId', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       exists(/databases/$(database)/documents/events/$(incoming().eventId));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(favoriteId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'title', 'message', 'type', 'read', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'message', 'eventId', 'type', 'read', 'createdAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       (
+                         isAdmin() ||
+                         (incoming().userId == request.auth.uid && incoming().read == false)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'read', 'type'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

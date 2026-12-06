@@ -1,0 +1,6 @@
+{
+  "name": "Event Management",
+  "description": "Native Android Event Management App with user event discovery, registration, bookings, favorites, notifications, and an admin panel powered by Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

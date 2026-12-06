@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Event Management</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_bookings">Bookings</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_admin_dashboard">Dashboard</string>
+    <string name="nav_admin_events">Events</string>
+    <string name="nav_admin_bookings">Bookings</string>
+    <string name="nav_admin_users">Users</string>
+</resources>

@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered user profile with role-based access control.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "fullName": { "type": "string", "description": "Full display name of the user." },
+        "email": { "type": "string", "description": "User email address." },
+        "phoneNumber": { "type": "string", "description": "User contact phone number." },
+        "profileImage": { "type": "string", "description": "Profile image URL or encoded thumbnail." },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Access role." },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"], "description": "Account access status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "fullName", "email", "role", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Event listing created and managed by admins.",
+      "type": "object",
+      "properties": {
+        "eventName": { "type": "string", "description": "Title of the event." },
+        "description": { "type": "string", "description": "Full description of the event." },
+        "imageUrl": { "type": "string", "description": "Cover image URL or encoded thumbnail." },
+        "category": {
+          "type": "string",
+          "enum": ["Conferences", "Workshops", "Seminars", "Concerts", "Sports", "Educational", "Business", "Cultural", "Other"]
+        },
+        "eventDate": { "type": "string", "description": "Event date in YYYY-MM-DD format." },
+        "startTime": { "type": "string", "description": "Event start time." },
+        "endTime": { "type": "string", "description": "Event end time." },
+        "location": { "type": "string", "description": "Venue or online location." },
+        "organizerName": { "type": "string", "description": "Organizer name." },
+        "organizerContact": { "type": "string", "description": "Organizer contact info." },
+        "totalSeats": { "type": "integer", "description": "Total seat capacity." },
+        "availableSeats": { "type": "integer", "description": "Remaining available seats." },
+        "price": { "type": "number", "description": "Ticket price (0 for free)." },
+        "registrationDeadline": { "type": "string", "description": "Registration deadline YYYY-MM-DD." },
+        "status": { "type": "string", "enum": ["Published", "Draft", "Cancelled", "Completed"] },
+        "featured": { "type": "boolean", "description": "Whether event is featured on Home." },
+        "registrationCount": { "type": "integer", "description": "Cumulative attendee registration count." },
+        "createdBy": { "type": "string", "description": "Admin UID that created the event." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "eventName", "description", "category", "eventDate", "startTime", "endTime",
+        "location", "organizerName", "organizerContact", "totalSeats", "availableSeats",
+        "price", "registrationDeadline", "status", "featured", "registrationCount",
+        "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "User registration booking for an event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "attendeePhone": { "type": "string" },
+        "notes": { "type": "string" },
+        "eventId": { "type": "string" },
+        "eventName": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "eventLocation": { "type": "string" },
+        "attendeeCount": { "type": "integer" },
+        "bookingDate": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "bookingStatus": { "type": "string", "enum": ["Pending", "Confirmed", "Cancelled"] }
+      },
+      "required": [
+        "userId", "userName", "userEmail", "eventId", "eventName",
+        "eventDate", "eventLocation", "attendeeCount", "bookingDate",
+        "updatedAt", "bookingStatus"
+      ]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User saved favorite event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "eventId": { "type": "string" },
+        "type": { "type": "string", "enum": ["NewEvent", "Registration", "Reminder", "Cancellation", "Update", "Announcement"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile documents isolated by userId."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Event listings managed by admins and discovered by users."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Event registrations scoped to userId or admins."
+    },
+    "/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Saved favorite events scoped to userId."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications scoped to userId."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative admin role lookup documents."
+    }
+  }
+}
